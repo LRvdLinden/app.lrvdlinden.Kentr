@@ -14,7 +14,7 @@ struct CarEditorView: View {
     @State private var fetchedTrigger = 0
     @State private var savedTrigger = 0
     @State private var photoLoading = false
-    @State private var photoNotFound = false
+    @State private var photoMessage: String?
     @AppStorage("photo.autoSearch") private var autoSearch = true
 
     private let years = Array((1950...Calendar.current.component(.year, from: .now)).reversed())
@@ -205,8 +205,8 @@ struct CarEditorView: View {
                 }
             }
             .disabled(draft.merk.trimmingCharacters(in: .whitespaces).isEmpty || photoLoading)
-            if photoNotFound {
-                Text("Geen passende foto gevonden. Kies een eigen foto.")
+            if let photoMessage {
+                Text(verbatim: photoMessage)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -242,15 +242,23 @@ struct CarEditorView: View {
 
     private func findPhoto() async {
         photoLoading = true
-        photoNotFound = false
+        photoMessage = nil
         defer { photoLoading = false }
-        if let photo = await CarPhotoService.find(merk: draft.merk, model: draft.model, bouwjaar: draft.bouwjaar),
-           let data = await CarPhotoService.download(photo) {
-            draft.foto = data
-            draft.fotoBron = photo.credit
-            photoItem = nil
-        } else {
-            photoNotFound = true
+        switch await CarPhotoService.find(merk: draft.merk, model: draft.model, bouwjaar: draft.bouwjaar) {
+        case .found(let photo):
+            if let data = await CarPhotoService.download(photo) {
+                draft.foto = data
+                draft.fotoBron = photo.credit
+                photoItem = nil
+            } else {
+                photoMessage = "De foto kon niet worden geladen. Probeer het later opnieuw of kies een eigen foto."
+            }
+        case .notFound:
+            photoMessage = "Geen passende foto van dit model gevonden. Kies een eigen foto."
+        case .rateLimited:
+            photoMessage = "Wikimedia vraagt om even te wachten. Probeer het over een paar minuten opnieuw."
+        case .failed:
+            photoMessage = "Geen verbinding met Wikipedia. Probeer het later opnieuw."
         }
     }
 
